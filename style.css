@@ -1,0 +1,29 @@
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700;800&display=swap');
+:root{font-family:Inter,Arial,sans-serif;color:#f4f7f6;background:#101b22;font-synthesis:none}
+*{box-sizing:border-box}html,body,#app{margin:0;width:100%;height:100%;overflow:hidden}body{touch-action:none}#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+.screen{position:fixed;inset:0;z-index:5}.hidden{display:none!important}
+#loading{background:radial-gradient(ellipse at 50% 40%,#29414a,#101b22 68%);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px}
+.loader-mark{font:900 58px 'Barlow Condensed';border:2px solid #80e0c0;color:#80e0c0;width:78px;height:78px;display:grid;place-items:center;transform:skew(-8deg)}
+.brand{font:900 44px 'Barlow Condensed';letter-spacing:8px}.muted{font-size:10px;letter-spacing:2px;color:#91a7aa}
+.progress{width:190px;height:3px;background:#ffffff22;margin-top:15px}.progress i{display:block;width:0;height:100%;background:#79d9b5;transition:width .2s}
+#menu{background:linear-gradient(90deg,rgba(6,15,19,.94) 0%,rgba(6,15,19,.73) 42%,rgba(6,15,19,.08) 100%),linear-gradient(0deg,rgba(4,10,13,.75),transparent 45%);display:flex;flex-direction:column;padding:26px 5vw}
+.menu-top{display:flex;justify-content:space-between;align-items:center}.menu-top .brand{font-size:36px}.season{font-size:10px;letter-spacing:2px;color:#d0dcda}.season span{color:#82d8b6;margin-left:12px}
+.hero-copy{margin:auto 0;max-width:460px;padding-bottom:35px}.eyebrow{font-size:11px;letter-spacing:3px;color:#83d9b8;font-weight:800}
+h1,h2{font:900 clamp(56px,9vw,104px)/.83 'Barlow Condensed';letter-spacing:1px;margin:18px 0;text-shadow:0 8px 30px #0008}h1 em,h2 em{font-style:normal;color:#8de0bd}
+.hero-copy p{max-width:330px;color:#c3d0ce;line-height:1.65;font-size:14px;margin:22px 0}
+button{font-family:Inter,Arial,sans-serif;cursor:pointer;border:0}
+.primary{background:#8de0bd;color:#10251f;padding:16px 22px;font-weight:900;letter-spacing:1px;min-width:230px;text-align:left;box-shadow:0 10px 30px #0004}.primary b{float:right;font-size:20px;line-height:15px}
+.small-note{font-size:9px;letter-spacing:1.6px;color:#8ea19e;margin-top:15px}.menu-footer{display:flex;justify-content:space-between;color:#819492;font-size:9px;letter-spacing:2px}
+#hud{position:fixed;inset:0;z-index:4;pointer-events:none}.hud-top{display:flex;justify-content:space-between;padding:18px 22px}.hud-logo{font:900 25px 'Barlow Condensed';letter-spacing:4px;text-shadow:0 2px 8px #000}.hud-stats{display:flex;gap:9px}.hud-stats span{background:#0b171dcc;border:1px solid #ffffff33;padding:9px 12px;font-size:10px;letter-spacing:1px}
+.center-dot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:24px;text-shadow:0 1px 5px #000}
+.bottom-left{position:absolute;left:22px;bottom:22px;width:190px}.health-label{font-size:11px;letter-spacing:1px;margin-bottom:6px;text-shadow:0 2px 5px #000}.health-track{height:8px;background:#17211e;border:1px solid #ffffff66}.health-track i{display:block;height:100%;width:100%;background:#82d9a9}.hint{font-size:8px;letter-spacing:1px;color:#d0dad6;margin-top:7px;text-shadow:0 2px 5px #000}
+.joystick{position:absolute;left:24px;bottom:65px;width:120px;height:120px;border-radius:50%;background:#10212988;border:1px solid #ffffff70;pointer-events:auto;display:none}
+#stickNub{position:absolute;left:38px;top:38px;width:42px;height:42px;border-radius:50%;background:#dcebe5cc;border:2px solid white}
+.mobile-actions{position:absolute;right:20px;bottom:38px;display:none;align-items:flex-end;gap:10px;pointer-events:auto}
+.round,.fire{border-radius:50%;background:#102129cc;color:white;border:1px solid #ffffff99;font-weight:800;font-size:9px;width:56px;height:56px}
+.fire{width:76px;height:76px;background:#a94536e8;font-size:11px}
+.back{position:absolute;right:20px;top:75px;pointer-events:auto;background:#101c23bb;border:1px solid #ffffff66;color:#fff;padding:9px 13px;font-size:10px;letter-spacing:1px}
+#toast{position:absolute;top:23%;left:50%;transform:translateX(-50%);background:#101c23dd;padding:10px 18px;font-size:11px;letter-spacing:1px;opacity:0;transition:opacity .2s}
+#result{background:#081319dd;display:grid;place-items:center}.result-card{background:#13242b;border:1px solid #ffffff2a;padding:34px;max-width:420px;width:90%}.result-card h2{font-size:66px}.result-card p{color:#c4d2cf;line-height:1.5}.secondary{display:block;background:transparent;color:#d5e1dd;padding:16px 0;letter-spacing:1px;font-weight:700}
+@media(max-width:700px){#menu{padding:20px 24px;background:linear-gradient(90deg,#071116ed,#071116a8 100%),linear-gradient(0deg,#07111688,transparent)}.menu-top .brand{font-size:30px}.season{font-size:8px}.hero-copy{margin:auto 0 16vh}.hero-copy p{font-size:13px}h1{font-size:66px}.menu-footer{font-size:8px}.joystick,.mobile-actions{display:flex}.bottom-left{bottom:202px;left:18px;width:150px}.hint{display:none}.hud-top{padding:12px}.hud-logo{font-size:20px}.hud-stats span{font-size:8px;padding:8px}.back{top:auto;right:12px;top:58px}}
+@media(hover:none) and (pointer:coarse){.joystick,.mobile-actions{display:flex}}
