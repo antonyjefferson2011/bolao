@@ -8,41 +8,59 @@ const canvas = $('scene');
 const statusEl = $('status');
 const hintEl = $('hint');
 const countEl = $('count');
+const fpsEl = $('fps');
 const errorEl = $('error');
 const startBtn = $('startBtn');
 
 /* ---------- Cena 3D ---------- */
-const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({
+  canvas, alpha: true, antialias: true, powerPreference: 'high-performance'
+});
+let pixelRatio = Math.min(devicePixelRatio, 1.5);
+renderer.setPixelRatio(pixelRatio);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 60);
 camera.position.set(0, 0, 10);
 
-scene.add(new THREE.HemisphereLight(0xdff3ff, 0x203038, 1.6));
-const key = new THREE.DirectionalLight(0xffffff, 2.2);
+scene.add(new THREE.HemisphereLight(0xdff3ff, 0x203038, 1.5));
+const key = new THREE.DirectionalLight(0xffffff, 2.4);
 key.position.set(-4, 6, 8);
 scene.add(key);
-const rim = new THREE.DirectionalLight(0x8de0bd, 1.4);
+const rim = new THREE.DirectionalLight(0x8de0bd, 1.6);
 rim.position.set(5, -3, 4);
 scene.add(rim);
+const fill = new THREE.PointLight(0x79c7ff, 12, 20);
+fill.position.set(3, 4, 6);
+scene.add(fill);
 
+/* ---------- Cubo ---------- */
 const PALETTE = [0x8de0bd, 0x79c7ff, 0xffd27a, 0xff9c8a, 0xc7a6ff, 0x9ef0d4];
 const CUBE_LIMIT = 60;
 const cubes = [];
+
+// Geometria e arestas são compartilhadas por todos os cubos (menos memória, menos custo).
+const CUBE_GEO = new THREE.BoxGeometry(1, 1, 1);
+const EDGE_GEO = new THREE.EdgesGeometry(CUBE_GEO);
+const EDGE_MAT = new THREE.LineBasicMaterial({
+  color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false
+});
 
 function pickColor() {
   return PALETTE[Math.floor(Math.random() * PALETTE.length)];
 }
 
-// Cria um cubo na posição dada. `size` vem do tamanho da mão na imagem.
-function spawnCube(position, size = 1) {
+function spawnCube(position, size) {
   const color = pickColor();
   const material = new THREE.MeshStandardMaterial({
-    color, roughness: 0.32, metalness: 0.18,
-    emissive: color, emissiveIntensity: 0.14
+    color, roughness: 0.26, metalness: 0.28,
+    emissive: color, emissiveIntensity: 0.12
   });
-  const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+  const cube = new THREE.Mesh(CUBE_GEO, material);
+  cube.add(new THREE.LineSegments(EDGE_GEO, EDGE_MAT));
 
   cube.position.copy(position);
   cube.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
@@ -54,9 +72,9 @@ function spawnCube(position, size = 1) {
     pop: 0,
     held: true,
     spin: new THREE.Vector3(
-      (Math.random() - 0.5) * 0.9,
-      (Math.random() - 0.5) * 0.9,
-      (Math.random() - 0.5) * 0.9
+      (Math.random() - 0.5) * 0.5,
+      (Math.random() - 0.5) * 0.5,
+      (Math.random() - 0.5) * 0.5
     )
   };
   scene.add(cube);
@@ -69,8 +87,7 @@ function spawnCube(position, size = 1) {
     if (idx >= 0) {
       const old = cubes.splice(idx, 1)[0];
       scene.remove(old);
-      old.geometry.dispose();
-      old.material.dispose();
+      old.material.dispose(); // geometria e arestas são compartilhadas
     }
   }
   return cube;
@@ -84,30 +101,45 @@ function layout() {
 addEventListener('resize', layout);
 layout();
 
-/* ---------- Mapa: pixel da tela -> mundo ---------- */
+/* ---------- Mapa: ponto do vídeo -> mundo ---------- */
+const Z_PLANE = 0.8;
+let halfH = 1;
+const tmpA = new THREE.Vector3();
+const tmpB = new THREE.Vector3();
+const tmpTarget = new THREE.Vector3();
+
 // O vídeo usa object-fit: cover e é espelhado no CSS.
-function screenFromVideoPoint(nx, ny) {
+// O enquadramento muda pouco, então fica em cache para poupar contas por quadro.
+let frameCache = { vw: 0, vh: 0, w: 0, h: 0, dw: 0, dh: 0, ox: 0, oy: 0 };
+
+function fitVideo() {
   const vw = video.videoWidth || 640;
   const vh = video.videoHeight || 480;
-  const scale = Math.max(innerWidth / vw, innerHeight / vh);
-  const dw = vw * scale;
-  const dh = vh * scale;
-  const ox = (innerWidth - dw) / 2;
-  const oy = (innerHeight - dh) / 2;
-  return {
-    x: ox + (1 - nx) * dw, // espelhado na horizontal
-    y: oy + ny * dh
-  };
+  const w = innerWidth;
+  const h = innerHeight;
+  const c = frameCache;
+  if (c.vw === vw && c.vh === vh && c.w === w && c.h === h) return c;
+  const scale = Math.max(w / vw, h / vh);
+  c.vw = vw; c.vh = vh; c.w = w; c.h = h;
+  c.dw = vw * scale; c.dh = vh * scale;
+  c.ox = (w - c.dw) / 2; c.oy = (h - c.dh) / 2;
+  return c;
 }
 
-function worldFromScreen(x, y, z = 0) {
-  const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.position.z - z);
+function videoToWorld(nx, ny, out) {
+  const c = fitVideo();
+  const sx = c.ox + (1 - nx) * c.dw; // espelhado na horizontal
+  const sy = c.oy + ny * c.dh;
   const halfW = halfH * camera.aspect;
-  return new THREE.Vector3(
-    (x / innerWidth) * 2 * halfW - halfW,
-    -((y / innerHeight) * 2 * halfH - halfH),
-    z
+  return out.set(
+    (sx / c.w) * 2 * halfW - halfW,
+    -((sy / c.h) * 2 * halfH - halfH),
+    Z_PLANE
   );
+}
+
+function updateProjection() {
+  halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.position.z - Z_PLANE);
 }
 
 /* ---------- Leitor de mão ---------- */
@@ -135,12 +167,10 @@ async function createLandmarker() {
   }
 }
 
-/* ---------- Estado da câmera e das mãos ---------- */
+/* ---------- Estado ---------- */
 let running = false;
-// id da mão ("Left"/"Right") -> { cube, target, lastSeen }
+// id da mão ("Left"/"Right") -> { cube, target, vel, size, lastSeen }
 const hands = new Map();
-
-// Mão vira "sumida" depois de 300 ms sem detecção.
 const HAND_LOST_MS = 300;
 
 async function start() {
@@ -150,7 +180,8 @@ async function start() {
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      // 960x540 é mais leve para o leitor de mão e o vídeo continua nítido.
+      video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 } },
       audio: false
     });
     video.srcObject = stream;
@@ -178,7 +209,25 @@ async function start() {
   statusEl.textContent = 'PRONTO — LEVANTE A MÃO';
   statusEl.classList.add('ok');
   running = true;
+  last = performance.now();
   requestAnimationFrame(loop);
+}
+
+// Tamanho do cubo = maior distância entre duas pontas de dedo.
+// Pontas: polegar 4, indicador 8, médio 12, anelar 16, mindinho 20.
+const TIP_PAIRS = [[4, 8], [8, 12], [12, 16], [16, 20], [4, 20], [4, 12]];
+const MIN_SIZE = 0.28;
+const MAX_SIZE = 2.4;
+
+function measureHand(hand) {
+  let max = 0;
+  for (const [a, b] of TIP_PAIRS) {
+    videoToWorld(hand[a].x, hand[a].y, tmpA);
+    videoToWorld(hand[b].x, hand[b].y, tmpB);
+    const d = tmpA.distanceToSquared(tmpB);
+    if (d > max) max = d;
+  }
+  return THREE.MathUtils.clamp(Math.sqrt(max), MIN_SIZE, MAX_SIZE);
 }
 
 function detect(now) {
@@ -194,32 +243,40 @@ function detect(now) {
   }
 
   const seen = new Set();
-  result.landmarks.forEach((hand, i) => {
-    // Palma = média do pulso (0) com a base do dedo médio (9).
-    const palm = {
-      x: (hand[0].x + hand[9].x) / 2,
-      y: (hand[0].y + hand[9].y) / 2
-    };
-    // Tamanho da mão na imagem: mão perto cresce, mão longe encolhe.
-    const span = Math.hypot(hand[0].x - hand[9].x, hand[0].y - hand[9].y);
-    const size = THREE.MathUtils.clamp(span * 4.5, 0.45, 1.7);
+  const count = result.landmarks.length;
 
+  for (let i = 0; i < count; i++) {
+    const hand = result.landmarks[i];
+
+    // Palma = média do pulso (0) com a base do dedo médio (9).
+    videoToWorld((hand[0].x + hand[9].x) / 2, (hand[0].y + hand[9].y) / 2, tmpTarget);
+
+    const size = measureHand(hand);
     // "Left"/"Right" dão identidade estável, mesmo quando a mão se move.
     const id = result.handednesses?.[i]?.[0]?.categoryName || `h${i}`;
     seen.add(id);
 
-    const p = screenFromVideoPoint(palm.x, palm.y);
-    const target = worldFromScreen(p.x, p.y, 0.8);
-
     const entry = hands.get(id);
     if (entry) {
-      entry.target.copy(target);
+      const dtSafe = Math.max((nowTime - entry.lastSeen) / 1000, 1 / 240);
+      // Velocidade estimada da mão, usada para prever a posição e tirar o atraso.
+      tmpA.copy(tmpTarget).sub(entry.target).divideScalar(dtSafe);
+      tmpA.x = THREE.MathUtils.clamp(tmpA.x, -6, 6);
+      tmpA.y = THREE.MathUtils.clamp(tmpA.y, -6, 6);
+      entry.vel.lerp(tmpA, 0.45);
+      entry.target.copy(tmpTarget);
       entry.size = size;
       entry.lastSeen = nowTime;
     } else {
-      hands.set(id, { cube: spawnCube(target, size), target, size, lastSeen: nowTime });
+      hands.set(id, {
+        cube: spawnCube(tmpTarget, size),
+        target: tmpTarget.clone(),
+        vel: new THREE.Vector3(),
+        size,
+        lastSeen: nowTime
+      });
     }
-  });
+  }
 
   // Mão sumiu: solta o cubo no lugar onde ele estava.
   for (const [id, entry] of hands) {
@@ -231,7 +288,7 @@ function detect(now) {
     }
   }
 
-  if (seen.size) {
+  if (count > 0) {
     hintEl.textContent = 'CUBO NA MÃO — MOVA A MÃO';
     hintEl.classList.add('live');
   } else {
@@ -243,6 +300,12 @@ function detect(now) {
 /* ---------- Animação ---------- */
 let elapsed = 0;
 let last = performance.now();
+let frames = 0;
+let fpsTime = 0;
+let fpsSmooth = 60;
+let adaptChecks = 0;
+
+const predicted = new THREE.Vector3();
 
 function loop(now) {
   if (!running) return;
@@ -254,29 +317,54 @@ function loop(now) {
 
   detect(now);
 
-  // Cubos na mão seguem a palma com suavização.
-  const follow = 1 - Math.exp(-14 * dt);
+  // Medidor de FPS.
+  frames++;
+  fpsTime += dt;
+  if (fpsTime >= 0.5) {
+    fpsSmooth = frames / fpsTime;
+    fpsEl.textContent = String(Math.round(fpsSmooth));
+    frames = 0;
+    fpsTime = 0;
+
+    // Baixa a resolução interna se o aparelho estiver lento.
+    if (adaptChecks < 2 && elapsed > 2 && fpsSmooth < 48 && pixelRatio > 1) {
+      pixelRatio = adaptChecks === 0 ? 1.25 : 1;
+      renderer.setPixelRatio(Math.max(1, pixelRatio));
+      layout();
+      adaptChecks++;
+    }
+  }
+
+  // Cubo na mão: previsão de velocidade + suavização curta = movimento liso.
+  const follow = 1 - Math.exp(-22 * dt);
   for (const entry of hands.values()) {
-    entry.cube.position.lerp(entry.target, follow);
-    entry.cube.userData.size = THREE.MathUtils.lerp(
-      entry.cube.userData.size, entry.size, 1 - Math.exp(-8 * dt)
+    predicted.copy(entry.target).addScaledVector(entry.vel, 0.045);
+    entry.cube.position.lerp(predicted, follow);
+    entry.cube.userData.size = THREE.MathUtils.damp(
+      entry.cube.userData.size, entry.size, 10, dt
     );
   }
 
   for (const cube of cubes) {
     const u = cube.userData;
-    cube.rotation.x += u.spin.x * dt;
-    cube.rotation.y += u.spin.y * dt;
-    cube.rotation.z += u.spin.z * dt;
 
-    // Cubo solto balança devagar no ar.
-    if (!u.held) cube.position.y = u.base.y + Math.sin(elapsed * 1.3 + u.phase) * 0.09;
+    if (u.held) {
+      // Giro bem devagar quando está na mão, para não parecer tremor.
+      cube.rotation.y += dt * 0.35;
+      cube.rotation.x += dt * 0.12;
+    } else {
+      cube.rotation.x += u.spin.x * dt;
+      cube.rotation.y += u.spin.y * dt;
+      cube.rotation.z += u.spin.z * dt;
+      cube.position.y = u.base.y + Math.sin(elapsed * 1.3 + u.phase) * 0.09;
+    }
 
-    u.pop = Math.min(1, u.pop + dt * 5);
-    cube.scale.setScalar(u.size * (0.15 + 0.85 * u.pop));
+    u.pop = Math.min(1, u.pop + dt * 6);
+    cube.scale.setScalar(u.size * (0.2 + 0.8 * u.pop));
   }
 
   renderer.render(scene, camera);
 }
 
+updateProjection();
 startBtn.addEventListener('click', start);
