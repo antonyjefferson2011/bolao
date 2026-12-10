@@ -3,43 +3,32 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
-  <meta name="theme-color" content="#101b22"/>
-  <title>SHEREX — Battle Royale</title>
+  <meta name="theme-color" content="#0a0f14"/>
+  <title>CUBO VIRTUAL — câmera + mão</title>
 </head>
 <body>
-  <div id="app">
-    <canvas id="game"></canvas>
-    <section id="loading" class="screen">
-      <div class="loader-mark">S</div>
-      <div class="brand">SHEREX</div>
-      <div class="muted">PREPARANDO CAMPO DE BATALHA</div>
-      <div class="progress"><i id="progressBar"></i></div>
-      <div id="loadingText" class="muted">Carregando gráficos...</div>
-    </section>
-    <section id="menu" class="screen hidden">
-      <div class="menu-top"><div class="brand">SHEREX</div><div class="season">TEMPORADA ZERO <span>● ONLINE EM BREVE</span></div></div>
-      <div class="hero-copy">
-        <div class="eyebrow">BATTLE ROYALE • OPERAÇÃO ILHA</div>
-        <h1>SÓ UM<br><em>SOBREVIVE.</em></h1>
-        <p>Entre na ilha, encontre equipamento e prepare-se para o combate.</p>
-        <button id="playBtn" class="primary">JOGAR AGORA <b>→</b></button>
-        <div class="small-note">PROTÓTIPO DE COMBATE • TREINO CONTRA ALVOS</div>
-      </div>
-      <div class="menu-footer"><span>SHEREX / BUILD 0.2</span><span>PC + MOBILE</span></div>
-    </section>
-    <section id="hud" class="hidden">
-      <div class="hud-top"><div class="hud-logo">SHEREX</div><div class="hud-stats"><span id="alive">ALVOS 06</span><span id="kills">ABATES 00</span></div></div>
-      <div class="center-dot">+</div>
-      <div class="bottom-left"><div class="health-label">VIDA <b id="healthNum">100</b></div><div class="health-track"><i id="healthBar"></i></div><div class="hint">WASD / JOYSTICK PARA MOVER</div></div>
-      <div id="joystick" class="joystick"><div id="stickNub"></div></div>
-      <div class="mobile-actions"><button id="sprintBtn" class="round">CORRER</button><button id="jumpBtn" class="round">PULAR</button><button id="fireBtn" class="fire">ATIRAR</button></div>
-      <div id="toast"></div>
-      <button id="backBtn" class="back">SAIR</button>
-    </section>
-    <section id="result" class="screen hidden">
-      <div class="result-card"><div class="eyebrow">FIM DO TREINO</div><h2>MISSÃO<br><em>CONCLUÍDA</em></h2><p id="resultText">Você terminou o treino.</p><button id="againBtn" class="primary">JOGAR NOVAMENTE →</button><button id="menuBtn" class="secondary">VOLTAR AO LOBBY</button></div>
-    </section>
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="scene"></canvas>
+
+  <div id="hud">
+    <div class="hud-top">
+      <div class="brand">CUBO VIRTUAL</div>
+      <div class="stat"><span id="count">0</span> CUBOS</div>
+    </div>
+    <div id="status" class="status">CARREGANDO LEITOR DE MÃO...</div>
+    <div id="hint" class="hint">MOSTRE A MÃO PARA A CÂMERA</div>
   </div>
+
+  <div id="start" class="screen">
+    <div class="card">
+      <div class="eyebrow">CÂMERA • MÃO • CUBO</div>
+      <div class="title">CUBO<br><em>VIRTUAL</em></div>
+      <p>Ligue a câmera e levante a mão. Um cubo aparece na palma e vai junto quando você move a mão. Baixe a mão e o cubo fica no ar.</p>
+      <button id="startBtn" class="primary">ATIVAR CÂMERA <b>→</b></button>
+      <div id="error" class="error"></div>
+    </div>
+  </div>
+
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

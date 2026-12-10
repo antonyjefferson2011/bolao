@@ -1,122 +1,282 @@
 import * as THREE from 'three';
+import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import './style.css';
 
-const $ = id => document.getElementById(id);
-const canvas = $('game');
-const renderer = new THREE.WebGLRenderer({canvas, antialias: true, powerPreference: 'low-power'});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = false;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
+const $ = (id) => document.getElementById(id);
+const video = $('cam');
+const canvas = $('scene');
+const statusEl = $('status');
+const hintEl = $('hint');
+const countEl = $('count');
+const errorEl = $('error');
+const startBtn = $('startBtn');
+
+/* ---------- Cena 3D ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x91b5bb);
-scene.fog = new THREE.Fog(0x91b5bb, 45, 125);
-const camera = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, .1, 180);
-scene.add(new THREE.HemisphereLight(0xe5f5ff, 0x52604a, 2.0));
-const sun = new THREE.DirectionalLight(0xffe8c7, 2.0); sun.position.set(-35, 55, 28); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 60);
+camera.position.set(0, 0, 10);
 
-const mat = (c, rough=1) => new THREE.MeshStandardMaterial({color:c, roughness:rough});
-const M = {
- grass:mat(0x59774b), sand:mat(0xb7a47d), road:mat(0x515957), wall:mat(0x9a907b),
- roof:mat(0x454c4c), window:mat(0x527c88), dark:mat(0x293238), player:mat(0x315f79),
- skin:mat(0xc99a78), bot:mat(0x9e4537), tree:mat(0x345b3b), trunk:mat(0x59462f),
- crate:mat(0x9d593b), yellow:mat(0xd1b45d)
-};
-const mesh=(geo, material, parent=scene)=>{const o=new THREE.Mesh(geo,material);parent.add(o);return o};
-const box=(x,y,z,sx,sy,sz,material)=>{const o=mesh(new THREE.BoxGeometry(sx,sy,sz),material);o.position.set(x,y,z);return o};
+scene.add(new THREE.HemisphereLight(0xdff3ff, 0x203038, 1.6));
+const key = new THREE.DirectionalLight(0xffffff, 2.2);
+key.position.set(-4, 6, 8);
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x8de0bd, 1.4);
+rim.position.set(5, -3, 4);
+scene.add(rim);
 
-const ground=mesh(new THREE.PlaneGeometry(150,150),M.grass);ground.rotation.x=-Math.PI/2;ground.position.y=-.1;
-const coast=mesh(new THREE.CylinderGeometry(69,72,2,64),M.sand);coast.position.y=-1.15;
-const road1=mesh(new THREE.PlaneGeometry(7,90),M.road);road1.rotation.x=-Math.PI/2;road1.position.y=.005;
-const road2=mesh(new THREE.PlaneGeometry(90,6),M.road);road2.rotation.x=-Math.PI/2;road2.position.set(0,.006,8);
+const PALETTE = [0x8de0bd, 0x79c7ff, 0xffd27a, 0xff9c8a, 0xc7a6ff, 0x9ef0d4];
+const CUBE_LIMIT = 60;
+const cubes = [];
 
-function tree(x,z,s=1){
- const t=mesh(new THREE.CylinderGeometry(.13*s,.2*s,1.8*s,7),M.trunk);t.position.set(x,.9*s,z);
- const c=mesh(new THREE.ConeGeometry(1.05*s,2.7*s,7),M.tree);c.position.set(x,2.65*s,z);
+function pickColor() {
+  return PALETTE[Math.floor(Math.random() * PALETTE.length)];
 }
-for(let i=0;i<48;i++){const a=Math.random()*Math.PI*2,r=43+Math.random()*21;tree(Math.cos(a)*r,Math.sin(a)*r,.7+Math.random()*.55)}
-function building(x,z,w,d){
- box(x,1,z,w,2,d,M.wall);box(x,2.13,z,w+.45,.3,d+.45,M.roof);
- box(x,1,z+d/2+.015,1.35,1.8,.1,M.dark);
- for(const s of [-1,1])box(x+s*w*.28,1.3,z-d/2-.02,1.2,.75,.08,M.window);
+
+// Cria um cubo na posição dada. `size` vem do tamanho da mão na imagem.
+function spawnCube(position, size = 1) {
+  const color = pickColor();
+  const material = new THREE.MeshStandardMaterial({
+    color, roughness: 0.32, metalness: 0.18,
+    emissive: color, emissiveIntensity: 0.14
+  });
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+
+  cube.position.copy(position);
+  cube.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+  cube.scale.setScalar(0.01);
+  cube.userData = {
+    base: position.clone(),
+    phase: Math.random() * Math.PI * 2,
+    size,
+    pop: 0,
+    held: true,
+    spin: new THREE.Vector3(
+      (Math.random() - 0.5) * 0.9,
+      (Math.random() - 0.5) * 0.9,
+      (Math.random() - 0.5) * 0.9
+    )
+  };
+  scene.add(cube);
+  cubes.push(cube);
+  countEl.textContent = String(cubes.length);
+
+  if (cubes.length > CUBE_LIMIT) {
+    // Nunca apaga um cubo que está na mão.
+    const idx = cubes.findIndex((c) => !c.userData.held);
+    if (idx >= 0) {
+      const old = cubes.splice(idx, 1)[0];
+      scene.remove(old);
+      old.geometry.dispose();
+      old.material.dispose();
+    }
+  }
+  return cube;
 }
-building(-13,-12,9,8);building(14,-17,10,8);building(-17,15,8,9);building(18,17,9,8);
-for(let i=0;i<25;i++){const x=(Math.random()-.5)*62,z=(Math.random()-.5)*62;if(Math.abs(x)>8||Math.abs(z)>8)box(x,.45,z,1+Math.random()*2,1+Math.random()*1.5,1+Math.random()*2,M.wall)}
 
-function makeCharacter(material, isPlayer=false){
- const g=new THREE.Group();
- const torso=mesh(new THREE.CapsuleGeometry(.39,.72,4,8),material,g);torso.position.y=1.22;
- const head=mesh(new THREE.SphereGeometry(.26,12,10),M.skin,g);head.position.y=2.02;
- const pack=mesh(new THREE.BoxGeometry(.5,.6,.22),M.dark,g);pack.position.set(0,1.28,.39);
- for(const x of [-.19,.19]){const leg=mesh(new THREE.CapsuleGeometry(.145,.62,3,7),M.dark,g);leg.position.set(x,.46,0)}
- if(isPlayer){const arm=mesh(new THREE.BoxGeometry(.18,.65,.18),M.skin,g);arm.position.set(.48,1.28,-.18)}
- return g;
+function layout() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
 }
-const player=makeCharacter(M.player,true);player.position.set(0,0,28);
-const bots=[];
-function spawnBot(x,z){const b=makeCharacter(M.bot);b.position.set(x,0,z);b.userData={hp:100,phase:Math.random()*7,alive:true};scene.add(b);bots.push(b)}
-for(let i=0;i<6;i++){const a=i*Math.PI/3,r=13+Math.random()*10;spawnBot(Math.cos(a)*r,Math.sin(a)*r+2)}
+addEventListener('resize', layout);
+layout();
 
-const drop=new THREE.Group();drop.position.set(10,0,-4);scene.add(drop);
-const boxDrop=mesh(new THREE.BoxGeometry(1.5,1.15,1.5),M.crate,drop);boxDrop.position.y=.58;
-const dropTop=mesh(new THREE.BoxGeometry(1.56,.13,1.56),M.yellow,drop);dropTop.position.y=1.2;
-const smoke=mesh(new THREE.CylinderGeometry(.35,.55,4.6,8,1,true),new THREE.MeshBasicMaterial({color:0xe6e8e2,transparent:true,opacity:.13,side:THREE.DoubleSide}),drop);smoke.position.y=3.6;
-
-const ring=mesh(new THREE.TorusGeometry(28,.12,6,100),new THREE.MeshBasicMaterial({color:0x69d7e2}));ring.rotation.x=Math.PI/2;ring.position.y=.08;
-let yaw=0,pitch=-.12,health=100,kills=0,started=false,elapsed=0,moveX=0,moveY=0,jumpV=0,onGround=true,running=false;
-const ray=new THREE.Raycaster();
-function showToast(s){const t=$('toast');t.textContent=s;t.style.opacity=1;clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>t.style.opacity=0,1100)}
-function fire(){
- if(!started)return;
- ray.setFromCamera(new THREE.Vector2(0,0),camera);
- const hits=ray.intersectObjects(bots.flatMap(b=>b.children),true);
- if(!hits.length){showToast('DISPARO');return}
- let target=hits[0].object;while(target.parent&&!bots.includes(target.parent))target=target.parent;
- const b=target.parent;
- if(b&&bots.includes(b)){b.userData.hp-=50;showToast('ALVO ATINGIDO');if(b.userData.hp<=0){scene.remove(b);bots.splice(bots.indexOf(b),1);kills++;$('kills').textContent='ABATES '+String(kills).padStart(2,'0');if(!bots.length)finish()}}
+/* ---------- Mapa: pixel da tela -> mundo ---------- */
+// O vídeo usa object-fit: cover e é espelhado no CSS.
+function screenFromVideoPoint(nx, ny) {
+  const vw = video.videoWidth || 640;
+  const vh = video.videoHeight || 480;
+  const scale = Math.max(innerWidth / vw, innerHeight / vh);
+  const dw = vw * scale;
+  const dh = vh * scale;
+  const ox = (innerWidth - dw) / 2;
+  const oy = (innerHeight - dh) / 2;
+  return {
+    x: ox + (1 - nx) * dw, // espelhado na horizontal
+    y: oy + ny * dh
+  };
 }
-function finish(){started=false;$('resultText').textContent=`Alvos eliminados: ${kills} de 6. Este foi um treino local.`;$('result').classList.remove('hidden');$('hud').classList.add('hidden')}
-function updateHUD(){$('healthNum').textContent=health;$('healthBar').style.width=health+'%';$('alive').textContent='ALVOS '+String(bots.length).padStart(2,'0')}
-function update(dt){
- if(!started)return;
- elapsed+=dt;
- const ix=moveX+(keys.KeyD?1:0)-(keys.KeyA?1:0), iz=moveY+(keys.KeyS?1:0)-(keys.KeyW?1:0);
- const len=Math.hypot(ix,iz), nx=len>1?ix/len:ix, nz=len>1?iz/len:iz, speed=running?8.2:5;
- const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
- player.position.addScaledVector(forward,-nz*speed*dt);player.position.addScaledVector(right,nx*speed*dt);
- player.position.x=THREE.MathUtils.clamp(player.position.x,-62,62);player.position.z=THREE.MathUtils.clamp(player.position.z,-62,62);
- if(len>.1)player.rotation.y=yaw;
- jumpV-=18*dt;player.position.y+=jumpV*dt;if(player.position.y<=0){player.position.y=0;jumpV=0;onGround=true}
- const offset=new THREE.Vector3(Math.sin(yaw)*5.2,2.65+pitch*2,Math.cos(yaw)*5.2);
- camera.position.copy(player.position).add(offset);camera.lookAt(player.position.x,player.position.y+1.35,player.position.z);
- for(const b of bots){const d=b.position.distanceTo(player.position);if(d<24){const dir=player.position.clone().sub(b.position);dir.y=0;dir.normalize();b.position.addScaledVector(dir,dt*.75);b.rotation.y=Math.atan2(dir.x,dir.z)}else{b.userData.phase+=dt;b.position.x+=Math.sin(b.userData.phase)*dt*.35;b.position.z+=Math.cos(b.userData.phase)*dt*.35}}
- const radius=Math.max(11,28-elapsed*.10);ring.scale.setScalar(radius/28);
- if(player.position.distanceTo(drop.position)<3.2)showToast('CAIXA DE SUPRIMENTOS');
- updateHUD();
+
+function worldFromScreen(x, y, z = 0) {
+  const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.position.z - z);
+  const halfW = halfH * camera.aspect;
+  return new THREE.Vector3(
+    (x / innerWidth) * 2 * halfW - halfW,
+    -((y / innerHeight) * 2 * halfH - halfH),
+    z
+  );
 }
-const keys={};
-addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'&&onGround){jumpV=7;onGround=false}if(e.code==='ShiftLeft')running=true;if(e.code==='KeyF')fire()});
-addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='ShiftLeft')running=false});
 
-const stick=$('joystick'),nub=$('stickNub');let stickPointer=null;
-function stickMove(e){const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy,l=Math.hypot(dx,dy),max=43;if(l>max){dx=dx/l*max;dy=dy/l*max}moveX=dx/max;moveY=dy/max;nub.style.transform=`translate(${dx}px,${dy}px)`}
-stick.addEventListener('pointerdown',e=>{stickPointer=e.pointerId;stick.setPointerCapture(e.pointerId);stickMove(e)});
-stick.addEventListener('pointermove',e=>{if(e.pointerId===stickPointer)stickMove(e)});
-function releaseStick(){stickPointer=null;moveX=0;moveY=0;nub.style.transform='translate(0,0)'}
-stick.addEventListener('pointerup',releaseStick);stick.addEventListener('pointercancel',releaseStick);
-let lookPointer=null,lastX=0,lastY=0;
-canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'){lookPointer=e.pointerId;lastX=e.clientX;lastY=e.clientY;return}if(e.clientX>innerWidth*.38){lookPointer=e.pointerId;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId)}});
-canvas.addEventListener('pointermove',e=>{if(e.pointerId===lookPointer){yaw-=(e.clientX-lastX)*.006;pitch=THREE.MathUtils.clamp(pitch-(e.clientY-lastY)*.004,-.7,.35);lastX=e.clientX;lastY=e.clientY}});
-canvas.addEventListener('pointerup',e=>{if(e.pointerId===lookPointer)lookPointer=null});
-$('fireBtn').addEventListener('pointerdown',e=>{e.preventDefault();fire()});
-$('jumpBtn').addEventListener('pointerdown',e=>{e.preventDefault();if(onGround){jumpV=7;onGround=false}});
-$('sprintBtn').addEventListener('pointerdown',()=>running=true);$('sprintBtn').addEventListener('pointerup',()=>running=false);$('sprintBtn').addEventListener('pointercancel',()=>running=false);
+/* ---------- Leitor de mão ---------- */
+let landmarker = null;
 
-function start(){started=true;elapsed=0;kills=0;health=100;player.position.set(0,0,28);for(const b of [...bots])scene.remove(b);bots.length=0;for(let i=0;i<6;i++){const a=i*Math.PI/3,r=13+Math.random()*10;spawnBot(Math.cos(a)*r,Math.sin(a)*r+2)}$('kills').textContent='ABATES 00';$('result').classList.add('hidden');$('menu').classList.add('hidden');$('hud').classList.remove('hidden');updateHUD()}
-$('playBtn').onclick=start;$('againBtn').onclick=start;$('menuBtn').onclick=()=>{$('result').classList.add('hidden');$('menu').classList.remove('hidden')};
-$('backBtn').onclick=()=>{started=false;$('hud').classList.add('hidden');$('menu').classList.remove('hidden')};
+async function createLandmarker() {
+  const fileset = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
+  const options = {
+    baseOptions: {
+      modelAssetPath: '/hand_landmarker.task',
+      delegate: 'GPU'
+    },
+    runningMode: 'VIDEO',
+    numHands: 2,
+    minHandDetectionConfidence: 0.5,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  };
+  try {
+    return await HandLandmarker.createFromOptions(fileset, options);
+  } catch {
+    // Sem GPU: tenta a CPU.
+    options.baseOptions.delegate = 'CPU';
+    return await HandLandmarker.createFromOptions(fileset, options);
+  }
+}
 
-let last=performance.now();function animate(now){requestAnimationFrame(animate);const dt=Math.min((now-last)/1000,.04);last=now;update(dt);renderer.render(scene,camera)}requestAnimationFrame(animate);
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
-$('progressBar').style.width='100%';$('loadingText').textContent='Campo pronto';setTimeout(()=>$('loading').classList.add('hidden'),500);
+/* ---------- Estado da câmera e das mãos ---------- */
+let running = false;
+// id da mão ("Left"/"Right") -> { cube, target, lastSeen }
+const hands = new Map();
+
+// Mão vira "sumida" depois de 300 ms sem detecção.
+const HAND_LOST_MS = 300;
+
+async function start() {
+  startBtn.disabled = true;
+  errorEl.textContent = '';
+  statusEl.textContent = 'PEDINDO ACESSO À CÂMERA...';
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    await video.play();
+  } catch (err) {
+    startBtn.disabled = false;
+    errorEl.textContent = 'Não foi possível abrir a câmera. Verifique a permissão do navegador e tente de novo.';
+    statusEl.textContent = 'CÂMERA INDISPONÍVEL';
+    console.error(err);
+    return;
+  }
+
+  statusEl.textContent = 'CARREGANDO LEITOR DE MÃO...';
+  try {
+    landmarker ??= await createLandmarker();
+  } catch (err) {
+    startBtn.disabled = false;
+    errorEl.textContent = 'Falha ao carregar o leitor de mão.';
+    statusEl.textContent = 'LEITOR COM ERRO';
+    console.error(err);
+    return;
+  }
+
+  $('start').classList.add('hidden');
+  statusEl.textContent = 'PRONTO — LEVANTE A MÃO';
+  statusEl.classList.add('ok');
+  running = true;
+  requestAnimationFrame(loop);
+}
+
+function detect(now) {
+  if (!landmarker || video.readyState < 2) return;
+
+  const nowTime = performance.now();
+  let result;
+  try {
+    result = landmarker.detectForVideo(video, now);
+  } catch (err) {
+    console.error(err);
+    return;
+  }
+
+  const seen = new Set();
+  result.landmarks.forEach((hand, i) => {
+    // Palma = média do pulso (0) com a base do dedo médio (9).
+    const palm = {
+      x: (hand[0].x + hand[9].x) / 2,
+      y: (hand[0].y + hand[9].y) / 2
+    };
+    // Tamanho da mão na imagem: mão perto cresce, mão longe encolhe.
+    const span = Math.hypot(hand[0].x - hand[9].x, hand[0].y - hand[9].y);
+    const size = THREE.MathUtils.clamp(span * 4.5, 0.45, 1.7);
+
+    // "Left"/"Right" dão identidade estável, mesmo quando a mão se move.
+    const id = result.handednesses?.[i]?.[0]?.categoryName || `h${i}`;
+    seen.add(id);
+
+    const p = screenFromVideoPoint(palm.x, palm.y);
+    const target = worldFromScreen(p.x, p.y, 0.8);
+
+    const entry = hands.get(id);
+    if (entry) {
+      entry.target.copy(target);
+      entry.size = size;
+      entry.lastSeen = nowTime;
+    } else {
+      hands.set(id, { cube: spawnCube(target, size), target, size, lastSeen: nowTime });
+    }
+  });
+
+  // Mão sumiu: solta o cubo no lugar onde ele estava.
+  for (const [id, entry] of hands) {
+    if (seen.has(id)) continue;
+    if (nowTime - entry.lastSeen > HAND_LOST_MS) {
+      entry.cube.userData.held = false;
+      entry.cube.userData.base.copy(entry.cube.position);
+      hands.delete(id);
+    }
+  }
+
+  if (seen.size) {
+    hintEl.textContent = 'CUBO NA MÃO — MOVA A MÃO';
+    hintEl.classList.add('live');
+  } else {
+    hintEl.textContent = 'MOSTRE A MÃO PARA A CÂMERA';
+    hintEl.classList.remove('live');
+  }
+}
+
+/* ---------- Animação ---------- */
+let elapsed = 0;
+let last = performance.now();
+
+function loop(now) {
+  if (!running) return;
+  requestAnimationFrame(loop);
+
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  elapsed += dt;
+
+  detect(now);
+
+  // Cubos na mão seguem a palma com suavização.
+  const follow = 1 - Math.exp(-14 * dt);
+  for (const entry of hands.values()) {
+    entry.cube.position.lerp(entry.target, follow);
+    entry.cube.userData.size = THREE.MathUtils.lerp(
+      entry.cube.userData.size, entry.size, 1 - Math.exp(-8 * dt)
+    );
+  }
+
+  for (const cube of cubes) {
+    const u = cube.userData;
+    cube.rotation.x += u.spin.x * dt;
+    cube.rotation.y += u.spin.y * dt;
+    cube.rotation.z += u.spin.z * dt;
+
+    // Cubo solto balança devagar no ar.
+    if (!u.held) cube.position.y = u.base.y + Math.sin(elapsed * 1.3 + u.phase) * 0.09;
+
+    u.pop = Math.min(1, u.pop + dt * 5);
+    cube.scale.setScalar(u.size * (0.15 + 0.85 * u.pop));
+  }
+
+  renderer.render(scene, camera);
+}
+
+startBtn.addEventListener('click', start);
