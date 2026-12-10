@@ -17,7 +17,10 @@ body{touch-action:none;user-select:none}
 
 .status{position:absolute;top:64px;left:22px;font-size:9px;letter-spacing:2px;color:#8ea6a2;text-shadow:0 2px 6px #000}
 .status.ok{color:#8de0bd}
-.hint{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);font-size:10px;letter-spacing:2.5px;color:#c3d6d0;background:#08131a99;border:1px solid #ffffff1f;padding:10px 16px;white-space:nowrap;transition:color .2s,border-color .2s}
+.shapes{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);display:flex;gap:6px;pointer-events:auto;max-width:96vw;flex-wrap:wrap;justify-content:center}
+.shape{background:#0b1a20d9;border:1px solid #ffffff33;color:#cfe0da;font-size:9px;letter-spacing:1.5px;padding:9px 12px;font-weight:800;font-family:Inter,Arial,sans-serif;cursor:pointer}
+.shape.on{background:#8de0bd;border-color:#8de0bd;color:#0b1a16}
+.hint{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);font-size:10px;letter-spacing:2.5px;color:#c3d6d0;background:#08131a99;border:1px solid #ffffff1f;padding:10px 16px;white-space:nowrap;transition:color .2s,border-color .2s}
 .hint.live{color:#0d1f1a;background:#8de0bd;border-color:#8de0bd}
 
 .screen{position:fixed;inset:0;z-index:5;display:grid;place-items:center;padding:24px;

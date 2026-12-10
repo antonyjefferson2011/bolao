@@ -37,20 +37,39 @@ const fill = new THREE.PointLight(0x79c7ff, 12, 20);
 fill.position.set(3, 4, 6);
 scene.add(fill);
 
-/* ---------- Cubo ---------- */
+/* ---------- Formas ---------- */
+// Todas medem 1 de lado ou de diâmetro, para o tamanho sair da mão.
+const SHAPE_DEFS = {
+  box: { geo: new THREE.BoxGeometry(1, 1, 1), edge: 12 },
+  pyramid: { geo: new THREE.ConeGeometry(0.75, 1.05, 4), edge: 12 },
+  sphere: { geo: new THREE.SphereGeometry(0.5, 16, 12), edge: 1 },
+  cylinder: { geo: new THREE.CylinderGeometry(0.5, 0.5, 1, 24, 1), edge: 20 },
+  octa: { geo: new THREE.OctahedronGeometry(0.6), edge: 12 }
+};
+for (const def of Object.values(SHAPE_DEFS)) {
+  def.edges = new THREE.EdgesGeometry(def.geo, def.edge);
+}
+
+const EDGE_MAT = new THREE.LineBasicMaterial({
+  color: 0xffffff, transparent: true, opacity: 0.28, depthWrite: false
+});
+
 const PALETTE = [0x8de0bd, 0x79c7ff, 0xffd27a, 0xff9c8a, 0xc7a6ff, 0x9ef0d4];
 const CUBE_LIMIT = 60;
 const cubes = [];
-
-// Geometria e arestas são compartilhadas por todos os cubos (menos memória, menos custo).
-const CUBE_GEO = new THREE.BoxGeometry(1, 1, 1);
-const EDGE_GEO = new THREE.EdgesGeometry(CUBE_GEO);
-const EDGE_MAT = new THREE.LineBasicMaterial({
-  color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false
-});
+let currentShape = 'box';
 
 function pickColor() {
   return PALETTE[Math.floor(Math.random() * PALETTE.length)];
+}
+
+function applyShape(cube, shapeKey) {
+  const def = SHAPE_DEFS[shapeKey];
+  if (!def) return;
+  cube.geometry = def.geo;
+  const lines = cube.children[0];
+  if (lines) lines.geometry = def.edges;
+  cube.userData.shape = shapeKey;
 }
 
 function spawnCube(position, size) {
@@ -59,8 +78,9 @@ function spawnCube(position, size) {
     color, roughness: 0.26, metalness: 0.28,
     emissive: color, emissiveIntensity: 0.12
   });
-  const cube = new THREE.Mesh(CUBE_GEO, material);
-  cube.add(new THREE.LineSegments(EDGE_GEO, EDGE_MAT));
+  const def = SHAPE_DEFS[currentShape];
+  const cube = new THREE.Mesh(def.geo, material);
+  cube.add(new THREE.LineSegments(def.edges, EDGE_MAT));
 
   cube.position.copy(position);
   cube.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
@@ -71,6 +91,7 @@ function spawnCube(position, size) {
     size,
     pop: 0,
     held: true,
+    shape: currentShape,
     spin: new THREE.Vector3(
       (Math.random() - 0.5) * 0.5,
       (Math.random() - 0.5) * 0.5,
@@ -82,15 +103,27 @@ function spawnCube(position, size) {
   countEl.textContent = String(cubes.length);
 
   if (cubes.length > CUBE_LIMIT) {
-    // Nunca apaga um cubo que está na mão.
+    // Nunca apaga um objeto que está na mão.
     const idx = cubes.findIndex((c) => !c.userData.held);
     if (idx >= 0) {
       const old = cubes.splice(idx, 1)[0];
       scene.remove(old);
-      old.material.dispose(); // geometria e arestas são compartilhadas
+      old.material.dispose(); // geometria e linhas são compartilhadas
     }
   }
   return cube;
+}
+
+// Botões de forma: mudam o objeto na mão na hora.
+const shapeBtns = [...document.querySelectorAll('.shape')];
+for (const btn of shapeBtns) {
+  btn.addEventListener('click', () => {
+    currentShape = btn.dataset.shape;
+    for (const b of shapeBtns) b.classList.toggle('on', b === btn);
+    for (const cube of cubes) {
+      if (cube.userData.held) applyShape(cube, currentShape);
+    }
+  });
 }
 
 function layout() {
@@ -106,11 +139,13 @@ const Z_PLANE = 0.8;
 let halfH = 1;
 const tmpA = new THREE.Vector3();
 const tmpB = new THREE.Vector3();
+const bestA = new THREE.Vector3();
+const bestB = new THREE.Vector3();
 const tmpTarget = new THREE.Vector3();
 
 // O vídeo usa object-fit: cover e é espelhado no CSS.
 // O enquadramento muda pouco, então fica em cache para poupar contas por quadro.
-let frameCache = { vw: 0, vh: 0, w: 0, h: 0, dw: 0, dh: 0, ox: 0, oy: 0 };
+const frameCache = { vw: 0, vh: 0, w: 0, h: 0, dw: 0, dh: 0, ox: 0, oy: 0 };
 
 function fitVideo() {
   const vw = video.videoWidth || 640;
@@ -169,7 +204,7 @@ async function createLandmarker() {
 
 /* ---------- Estado ---------- */
 let running = false;
-// id da mão ("Left"/"Right") -> { cube, target, vel, size, lastSeen }
+// id da mão ("Left"/"Right") -> { obj, target, vel, size, lastSeen }
 const hands = new Map();
 const HAND_LOST_MS = 300;
 
@@ -213,21 +248,27 @@ async function start() {
   requestAnimationFrame(loop);
 }
 
-// Tamanho do cubo = maior distância entre duas pontas de dedo.
-// Pontas: polegar 4, indicador 8, médio 12, anelar 16, mindinho 20.
+// Pontas dos dedos: polegar 4, indicador 8, médio 12, anelar 16, mindinho 20.
 const TIP_PAIRS = [[4, 8], [8, 12], [12, 16], [16, 20], [4, 20], [4, 12]];
-const MIN_SIZE = 0.28;
+const MIN_SIZE = 0.24;
 const MAX_SIZE = 2.4;
 
-function measureHand(hand) {
-  let max = 0;
+// Acha o par de pontas mais distante. O tamanho é essa distância e o centro
+// do objeto é o meio entre as duas pontas.
+function measureHand(hand, centerOut) {
+  let best = -1;
   for (const [a, b] of TIP_PAIRS) {
     videoToWorld(hand[a].x, hand[a].y, tmpA);
     videoToWorld(hand[b].x, hand[b].y, tmpB);
     const d = tmpA.distanceToSquared(tmpB);
-    if (d > max) max = d;
+    if (d > best) {
+      best = d;
+      bestA.copy(tmpA);
+      bestB.copy(tmpB);
+    }
   }
-  return THREE.MathUtils.clamp(Math.sqrt(max), MIN_SIZE, MAX_SIZE);
+  centerOut.copy(bestA).add(bestB).multiplyScalar(0.5);
+  return THREE.MathUtils.clamp(Math.sqrt(best), MIN_SIZE, MAX_SIZE);
 }
 
 function detect(now) {
@@ -247,11 +288,8 @@ function detect(now) {
 
   for (let i = 0; i < count; i++) {
     const hand = result.landmarks[i];
+    const size = measureHand(hand, tmpTarget);
 
-    // Palma = média do pulso (0) com a base do dedo médio (9).
-    videoToWorld((hand[0].x + hand[9].x) / 2, (hand[0].y + hand[9].y) / 2, tmpTarget);
-
-    const size = measureHand(hand);
     // "Left"/"Right" dão identidade estável, mesmo quando a mão se move.
     const id = result.handednesses?.[i]?.[0]?.categoryName || `h${i}`;
     seen.add(id);
@@ -269,7 +307,7 @@ function detect(now) {
       entry.lastSeen = nowTime;
     } else {
       hands.set(id, {
-        cube: spawnCube(tmpTarget, size),
+        obj: spawnCube(tmpTarget, size),
         target: tmpTarget.clone(),
         vel: new THREE.Vector3(),
         size,
@@ -278,18 +316,18 @@ function detect(now) {
     }
   }
 
-  // Mão sumiu: solta o cubo no lugar onde ele estava.
+  // Mão sumiu: solta o objeto no lugar onde ele estava.
   for (const [id, entry] of hands) {
     if (seen.has(id)) continue;
     if (nowTime - entry.lastSeen > HAND_LOST_MS) {
-      entry.cube.userData.held = false;
-      entry.cube.userData.base.copy(entry.cube.position);
+      entry.obj.userData.held = false;
+      entry.obj.userData.base.copy(entry.obj.position);
       hands.delete(id);
     }
   }
 
   if (count > 0) {
-    hintEl.textContent = 'CUBO NA MÃO — MOVA A MÃO';
+    hintEl.textContent = 'NA MÃO — MOVA A MÃO';
     hintEl.classList.add('live');
   } else {
     hintEl.textContent = 'MOSTRE A MÃO PARA A CÂMERA';
@@ -335,13 +373,13 @@ function loop(now) {
     }
   }
 
-  // Cubo na mão: previsão de velocidade + suavização curta = movimento liso.
+  // Objeto na mão: previsão de velocidade + suavização curta = movimento liso.
   const follow = 1 - Math.exp(-22 * dt);
   for (const entry of hands.values()) {
     predicted.copy(entry.target).addScaledVector(entry.vel, 0.045);
-    entry.cube.position.lerp(predicted, follow);
-    entry.cube.userData.size = THREE.MathUtils.damp(
-      entry.cube.userData.size, entry.size, 10, dt
+    entry.obj.position.lerp(predicted, follow);
+    entry.obj.userData.size = THREE.MathUtils.damp(
+      entry.obj.userData.size, entry.size, 10, dt
     );
   }
 
